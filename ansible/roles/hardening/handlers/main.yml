@@ -1,0 +1,11 @@
+---
+# on ubuntu 24.04 the service is "ssh", not "sshd"
+- name: Restart ssh
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+
+- name: Restart fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: restarted

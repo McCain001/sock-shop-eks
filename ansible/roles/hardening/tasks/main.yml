@@ -1,0 +1,77 @@
+---
+# ---------------------------------------------------------------- ssh
+- name: SSH hardening drop-in
+  ansible.builtin.template:
+    src: 99-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Restart ssh
+
+# ---------------------------------------------------------------- firewall
+- name: UFW default deny incoming
+  community.general.ufw:
+    direction: incoming
+    default: deny
+
+- name: UFW default allow outgoing
+  community.general.ufw:
+    direction: outgoing
+    default: allow
+
+- name: Allow ssh (rate limited)
+  community.general.ufw:
+    rule: limit
+    port: "{{ ssh_port }}"
+    proto: tcp
+
+- name: Allow https (from the ALB)
+  community.general.ufw:
+    rule: allow
+    port: "443"
+    proto: tcp
+
+- name: Enable ufw
+  community.general.ufw:
+    state: enabled
+
+# ---------------------------------------------------------------- fail2ban
+- name: Configure fail2ban jail for sshd
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    mode: "0644"
+    content: |
+      [sshd]
+      enabled  = true
+      backend  = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime  = 1h
+  notify: Restart fail2ban
+
+- name: Ensure fail2ban is running
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+# ---------------------------------------------------------------- kernel
+- name: Apply sysctl network hardening
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-hardening.conf
+    reload: true
+  loop: "{{ sysctl_settings | dict2items }}"
+
+# ---------------------------------------------------------------- misc
+- name: Remove packages we don't need on a web server
+  ansible.builtin.apt:
+    name: [telnet, rsh-client]
+    state: absent
+
+- name: Restrict cron to root
+  ansible.builtin.copy:
+    dest: /etc/cron.allow
+    content: "root\n"
+    mode: "0600"

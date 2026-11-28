@@ -1,0 +1,26 @@
+timezone: Africa/Lagos
+
+admin_users:
+  - ubuntu
+
+ssh_port: 22
+
+# packages every box gets
+base_packages:
+  - curl
+  - htop
+  - vim
+  - git
+  - unzip
+  - jq
+  - ca-certificates
+  - fail2ban
+  - ufw
+  - unattended-upgrades
+  - chrony
+
+# reboot automatically after unattended security updates? (02:30 local)
+auto_reboot: false
+
+nginx_server_name: "{{ site_domain | default('_') }}"
+nginx_web_root: /var/www/site

@@ -1,0 +1,112 @@
+---
+- name: Install nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+# ---------------------------------------------------------------- tls
+# Self-signed cert for the ALB -> instance hop. The public cert lives on the
+# ALB (ACM), this one just makes sure traffic inside the VPC is encrypted too.
+- name: TLS directory
+  ansible.builtin.file:
+    path: /etc/nginx/ssl
+    state: directory
+    mode: "0700"
+
+- name: Private key
+  community.crypto.openssl_privatekey:
+    path: /etc/nginx/ssl/server.key
+    type: ECC
+    curve: secp384r1
+    mode: "0600"
+
+- name: CSR
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: /etc/nginx/ssl/server.key
+    common_name: "{{ nginx_server_name }}"
+    subject_alt_name:
+      - "DNS:{{ nginx_server_name }}"
+      - "DNS:{{ inventory_hostname }}"
+  changed_when: false
+  register: csr
+
+- name: Self-signed certificate (valid 1 year)
+  community.crypto.x509_certificate:
+    path: /etc/nginx/ssl/server.crt
+    csr_content: "{{ csr.csr }}"
+    privatekey_path: /etc/nginx/ssl/server.key
+    provider: selfsigned
+    selfsigned_not_after: "+365d"
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Shared TLS settings
+  ansible.builtin.template:
+    src: ssl-params.conf.j2
+    dest: /etc/nginx/snippets/ssl-params.conf
+    mode: "0644"
+  notify: Reload nginx
+
+# ---------------------------------------------------------------- config
+- name: Main nginx.conf
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    mode: "0644"
+    validate: nginx -t -c %s
+  notify: Reload nginx
+
+- name: Remove default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+- name: Site config
+  ansible.builtin.template:
+    src: site.conf.j2
+    dest: /etc/nginx/sites-available/site.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/site.conf
+    dest: /etc/nginx/sites-enabled/site.conf
+    state: link
+  notify: Reload nginx
+
+# ---------------------------------------------------------------- content
+- name: Web root
+  ansible.builtin.file:
+    path: "{{ nginx_web_root }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0755"
+
+- name: Index page (shows which server answered, handy for testing the LB)
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ nginx_web_root }}/index.html"
+    owner: www-data
+    group: www-data
+    mode: "0644"
+
+- name: Health check file
+  ansible.builtin.copy:
+    dest: "{{ nginx_web_root }}/health"
+    content: "ok\n"
+    owner: www-data
+    group: www-data
+    mode: "0644"
+
+- name: Test full config before (re)loading
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Ensure nginx is running
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

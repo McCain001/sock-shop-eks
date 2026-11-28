@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ nginx_server_name }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 4rem auto; padding: 0 1rem; color: #222; }
+    code { background: #f2f2f2; padding: 2px 6px; border-radius: 4px; }
+    .box { border: 1px solid #ddd; border-radius: 8px; padding: 1rem 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>It works.</h1>
+  <div class="box">
+    <p>Served by <code>{{ inventory_hostname }}</code></p>
+    <p>Availability zone: <code>{{ az | default('n/a') }}</code></p>
+    <p>Private IP: <code>{{ ansible_default_ipv4.address | default('n/a') }}</code></p>
+  </div>
+  <p>Refresh a few times, the load balancer should send you to different servers.</p>
+</body>
+</html>

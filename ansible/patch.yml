@@ -1,0 +1,43 @@
+---
+# Rolling OS patching. One server at a time: patch, reboot if the kernel
+# changed, wait until nginx answers again, then move on. The ALB health
+# check takes the box out of rotation while it's rebooting.
+#
+#   ansible-playbook patch.yml
+- name: Rolling patch
+  hosts: web
+  become: true
+  serial: 1
+  max_fail_percentage: 0
+
+  tasks:
+    - name: Upgrade packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      register: upgrade
+
+    - name: Is a reboot needed?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: reboot_flag.stat.exists
+
+    - name: Wait for nginx to come back
+      ansible.builtin.uri:
+        url: https://localhost/health
+        validate_certs: false
+      register: health
+      retries: 20
+      delay: 3
+      until: health.status == 200
+
+    - name: Give the ALB time to mark it healthy before touching the next one
+      ansible.builtin.pause:
+        seconds: 25
+      when: reboot_flag.stat.exists

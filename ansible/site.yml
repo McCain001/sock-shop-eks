@@ -1,0 +1,29 @@
+---
+# Full configuration of the web tier.
+# serial: 50% means half the fleet is touched at a time, so the ALB
+# always has healthy targets even if something goes wrong mid-run.
+- name: Configure web servers
+  hosts: web
+  become: true
+  serial: "50%"
+
+  pre_tasks:
+    - name: Wait for cloud-init to finish (fresh instances still hold the apt lock)
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+  roles:
+    - common
+    - hardening
+    - nginx
+
+  post_tasks:
+    - name: Check the health endpoint locally
+      ansible.builtin.uri:
+        url: https://localhost/health
+        validate_certs: false
+        status_code: 200
+      register: health
+      retries: 5
+      delay: 3
+      until: health.status == 200
